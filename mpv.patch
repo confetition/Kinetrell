@@ -2843,7 +2843,6 @@ index 0000000..a121b97
 +    if (p->previous_out) {  
 +        yuv->params.color = p->previous_out->params.color;  
 +        yuv->params.repr = p->previous_out->params.repr;  
-+        yuv->params.alpha = p->previous_out->params.alpha;  
 +    }
 +    talloc_free(generated);  
 +  
