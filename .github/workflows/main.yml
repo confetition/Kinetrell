@@ -19,20 +19,23 @@ jobs:
           update: true  
           install: >-  
             git  
+            patch  
             mingw-w64-clang-x86_64-toolchain  
             mingw-w64-clang-x86_64-meson  
             mingw-w64-clang-x86_64-ninja  
+            mingw-w64-clang-x86_64-pkgconf  
             mingw-w64-clang-x86_64-ffmpeg  
             mingw-w64-clang-x86_64-libplacebo  
-            mingw-w64-clang-x86_64-lcms2  
-            mingw-w64-clang-x86_64-lua51  
             mingw-w64-clang-x86_64-libass  
+            mingw-w64-clang-x86_64-lcms2  
             mingw-w64-clang-x86_64-libjpeg-turbo  
+            mingw-w64-clang-x86_64-vulkan  
             mingw-w64-clang-x86_64-shaderc  
             mingw-w64-clang-x86_64-spirv-cross  
-            mingw-w64-clang-x86_64-vulkan  
-            mingw-w64-clang-x86_64-zlib  
-            mingw-w64-clang-x86_64-python  
+            mingw-w64-clang-x86_64-uchardet  
+            mingw-w64-clang-x86_64-mujs  
+            mingw-w64-clang-x86_64-lua51  
+            mingw-w64-clang-x86_64-zimg 
   
       - name: Clone and patch mpv  
         run: |  
