@@ -2878,27 +2878,26 @@ index 0000000..a121b97
 +        return false;
 +    }
 +
++    for (int i = 1; i < p->opts->multiplier; i++) {  
++        struct mp_image *generated = make_generated(p, i, delta);  
++        if (!generated) {  
++            for (int j = 0; j < p->ready_count; j++)  
++                mp_image_unrefp(&p->ready[j]);  
++            p->ready_count = 0;  
++            return false;  
++        }  
++        p->ready[p->ready_count++] = generated;  
++    }  
++  
++    MP_VERBOSE(f, "NVIDIA VFG generated %d intermediate frame(s) for input pair (%.6f -> %.6f).\n",  
++               p->previous->pts, p->next->pts);  
++  
 +    struct mp_image *previous = steal_previous(p);  
-+    for (int i = 1; i < p->opts->multiplier; i++) {
-+        struct mp_image *generated = make_generated(p, i, delta);
-+        if (!generated) {
-+            for (int n = 0; n < p->ready_count; n++)
-+                mp_image_unrefp(&p->ready[n]);
-+            p->ready_count = 0;
-+            disable_vfg(f, p, "NVIDIA VFG failed for a frame pair");
-+            return false;
-+        }
-+        p->ready[p->ready_count++] = generated;
-+    }
-+
-+    MP_VERBOSE(f, "NVIDIA VFG generated %d intermediate frame(s) for input pair (%.6f -> %.6f).\n",
-+               p->opts->multiplier - 1, p->previous->pts, p->next->pts);
-+
-+    memmove(&p->ready[1], &p->ready[0],
-+            p->ready_count * sizeof(p->ready[0]));
++    memmove(&p->ready[1], &p->ready[0],  
++            p->ready_count * sizeof(p->ready[0]));  
 +    p->ready[0] = previous;  
 +    p->ready_count++;  
-+    p->previous_uploaded = true;
++    p->previous_uploaded = true;  
 +    return true;
 +}
 +
