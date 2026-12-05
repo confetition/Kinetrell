@@ -2624,8 +2624,10 @@ index 0000000..a121b97
 +    bool warned;
 +    bool previous_uploaded;
 +
-+    struct mp_image *previous;
-+    struct mp_image *next;
++    struct mp_image *previous;  
++    struct mp_image *next;  
++    struct mp_image *previous_out;  
++    struct mp_image *next_out;  
 +    struct mp_image *ready[8];
 +    int ready_count;
 +    int ready_pos;
@@ -2651,15 +2653,44 @@ index 0000000..a121b97
 +{
 +    for (int n = 0; n < p->ready_count; n++)
 +        mp_image_unrefp(&p->ready[n]);
-+    p->ready_count = 0;
-+    p->ready_pos = 0;
-+}
-+
++    p->ready_count = 0;  
++    p->ready_pos = 0;  
++}  
++  
++// Отдать оригинальный кадр на вывод, конвертированную копию освободить.  
++static struct mp_image *steal_previous(struct priv *p)  
++{  
++    struct mp_image *out = p->previous_out;  
++    if (out) {  
++        p->previous_out = NULL;  
++        mp_image_unrefp(&p->previous);  
++    } else {  
++        out = p->previous;  
++        p->previous = NULL;  
++    }  
++    return out;  
++}  
++  
++static struct mp_image *steal_next(struct priv *p)  
++{  
++    struct mp_image *out = p->next_out;  
++    if (out) {  
++        p->next_out = NULL;  
++        mp_image_unrefp(&p->next);  
++    } else {  
++        out = p->next;  
++        p->next = NULL;  
++    }  
++    return out;  
++}  
++  
 +static void reset(struct mp_filter *f)
 +{
 +    struct priv *p = f->priv;
-+    mp_image_unrefp(&p->previous);
-+    mp_image_unrefp(&p->next);
++    mp_image_unrefp(&p->previous);  
++    mp_image_unrefp(&p->next);  
++    mp_image_unrefp(&p->previous_out);  
++    mp_image_unrefp(&p->next_out);  
 +    clear_ready(p);
 +    mp_frame_unref(&p->pending_frame);
 +    p->pending_frame = (struct mp_frame){0};
@@ -2786,15 +2817,35 @@ index 0000000..a121b97
 +    generated->pts = p->previous->pts + delta * index / p->opts->multiplier;
 +    generated->pkt_duration = delta / p->opts->multiplier;
 +
-+    char error[256] = {0};
-+    if (!mpv_nvidia_vfg_run(p->vfg, index,
-+                            generated->planes[0], generated->stride[0],
-+                            error, sizeof(error))) {
-+        talloc_free(generated);
-+        return NULL;
-+    }
-+
-+    return generated;
++    char error[256] = {0};  
++    if (!mpv_nvidia_vfg_run(p->vfg, index,  
++                            generated->planes[0], generated->stride[0],  
++                            error, sizeof(error))) {  
++        talloc_free(generated);  
++        return NULL;  
++    }  
++  
++    // RGB -> P010: libplacebo применяет FEL только к YUV-кадрам.  
++    struct mp_image *yuv = mp_image_pool_get(p->download_pool, IMGFMT_P010,  
++                                            generated->w, generated->h);  
++    if (!yuv) {  
++        talloc_free(generated);  
++        return NULL;  
++    }  
++    mp_image_copy_attributes(yuv, generated);  
++    if (mp_sws_scale(p->sws, yuv, generated) < 0) {  
++        talloc_free(yuv);  
++        talloc_free(generated);  
++        return NULL;  
++    }  
++    talloc_free(generated);  
++  
++    // Прикрепляем EL от оригинального кадра.  
++    if (p->previous_out && p->previous_out->enhancement_layer)  
++        yuv->enhancement_layer =  
++            mp_image_new_ref(p->previous_out->enhancement_layer);  
++  
++    return yuv;  
 +}
 +
 +static bool generate_pair(struct mp_filter *f, struct priv *p)
@@ -2827,7 +2878,7 @@ index 0000000..a121b97
 +        return false;
 +    }
 +
-+    struct mp_image *previous = p->previous;
++    struct mp_image *previous = steal_previous(p);  
 +    for (int i = 1; i < p->opts->multiplier; i++) {
 +        struct mp_image *generated = make_generated(p, i, delta);
 +        if (!generated) {
@@ -2845,9 +2896,8 @@ index 0000000..a121b97
 +
 +    memmove(&p->ready[1], &p->ready[0],
 +            p->ready_count * sizeof(p->ready[0]));
-+    p->ready[0] = previous;
-+    p->ready_count++;
-+    p->previous = NULL;
++    p->ready[0] = previous;  
++    p->ready_count++;  
 +    p->previous_uploaded = true;
 +    return true;
 +}
@@ -2857,20 +2907,20 @@ index 0000000..a121b97
 +    clear_ready(p);
 +    p->ready_pos = 0;
 +    p->ready_count = 0;
-+    if (p->previous)
-+        p->ready[p->ready_count++] = p->previous;
-+    if (p->next)
-+        p->ready[p->ready_count++] = p->next;
-+    p->previous = NULL;
-+    p->next = NULL;
++    if (p->previous)  
++        p->ready[p->ready_count++] = steal_previous(p);  
++    if (p->next)  
++        p->ready[p->ready_count++] = steal_next(p);  
 +    p->previous_uploaded = false;
 +}
 +
 +static void promote_next(struct priv *p)
 +{
 +    clear_ready(p);
-+    p->previous = p->next;
-+    p->next = NULL;
++    p->previous = p->next;  
++    p->previous_out = p->next_out;  
++    p->next = NULL;  
++    p->next_out = NULL;  
 +    if (!p->previous)
 +        p->previous_uploaded = false;
 +}
@@ -2892,10 +2942,9 @@ index 0000000..a121b97
 +        return;
 +    }
 +
-+    p->ready[0] = p->previous;
-+    p->previous = NULL;
-+    p->ready_count = 1;
-+    p->ready_pos = 0;
++    p->ready[0] = steal_previous(p);  
++    p->ready_count = 1;  
++    p->ready_pos = 0;  
 +    p->pending_frame = frame;
 +    p->has_pending_frame = true;
 +    write_ready(f, p);
@@ -2927,10 +2976,9 @@ index 0000000..a121b97
 +        return;
 +    }
 +
-+    if (p->disabled) {
-+        if (p->previous) {
-+            struct mp_image *previous = p->previous;
-+            p->previous = NULL;
++    if (p->disabled) {  
++        if (p->previous) {  
++            struct mp_image *previous = steal_previous(p);  
 +            mp_pin_in_write(f->ppins[1], MAKE_FRAME(MP_FRAME_VIDEO, previous));
 +            return;
 +        }
@@ -2947,22 +2995,20 @@ index 0000000..a121b97
 +
 +    if (frame.type == MP_FRAME_EOF) {
 +        p->eof_pending = true;
-+        if (p->previous) {
-+            p->ready[0] = p->previous;
-+            p->previous = NULL;
-+            p->ready_count = 1;
-+            p->ready_pos = 0;
-+            write_ready(f, p);
-+            return;
-+        }
++        if (p->previous) {  
++            p->ready[0] = steal_previous(p);  
++            p->ready_count = 1;  
++            p->ready_pos = 0;  
++            write_ready(f, p);  
++            return;  
++        }  
 +        process(f);
 +        return;
 +    }
 +
-+    if (frame.type != MP_FRAME_VIDEO) {
-+        if (p->previous) {
-+            p->ready[0] = p->previous;
-+            p->previous = NULL;
++    if (frame.type != MP_FRAME_VIDEO) {  
++        if (p->previous) {  
++            p->ready[0] = steal_previous(p);  
 +            p->ready_count = 1;
 +            p->ready_pos = 0;
 +            p->pending_frame = frame;
@@ -2988,15 +3034,15 @@ index 0000000..a121b97
 +        return;
 +    }
 +
-+    mp_image_unrefp(&image);
-+
-+    if (!p->previous) {
-+        p->previous = converted;
-+        mp_pin_out_request_data(f->ppins[0]);
-+        return;
-+    }
-+
-+    p->next = converted;
++    if (!p->previous) {  
++        p->previous = converted;  
++        p->previous_out = image;  
++        mp_pin_out_request_data(f->ppins[0]);  
++        return;  
++    }  
++  
++    p->next = converted;  
++    p->next_out = image;  
 +    if (!generate_pair(f, p))
 +        pass_through_pair(p);
 +
