@@ -38,7 +38,7 @@ jobs:
         run: |  
           git clone https://github.com/mpv-player/mpv.git  
           git -C mpv checkout 1eb941fdb974fe25dc0ac68a33652c145ff41f9d  
-          git -C mpv apply --recount --ignore-whitespace --whitespace=nowarn ../mpv.patch  
+          git -C mpv apply --recount -C1 --ignore-whitespace --whitespace=nowarn ../mpv.patch  
   
       - name: Build  
         run: |  
