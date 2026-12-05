@@ -3108,9 +3108,9 @@ index 0000000..a121b97
 +    },
 +    .create = create,
 +};
-diff --git a/filters/f_enhancement_pair.c b/filters/f_enhancement_pair.c  
---- a/filters/f_enhancement_pair.c  
-+++ b/filters/f_enhancement_pair.c  
+diff --git a/filters/f_enhancement_pair.c b/filters/f_enhancement_pair.c
+--- a/filters/f_enhancement_pair.c
++++ b/filters/f_enhancement_pair.c
 @@ -0,0 +0,0 @@  
          struct mp_image *bl = p->bl_pending[0];  
 +  
